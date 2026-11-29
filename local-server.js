@@ -2,6 +2,7 @@
 /**
  * Tiny static server for media playlist (YouTube needs http:// not file://)
  * + /api/yt-viewers?v=VIDEO_ID  （網頁 live_stats，不耗 Data API 配額）
+ * + /api/yt-live?c=CHANNEL      （頻道 /live → 確認 liveNow，回傳本場影片 ID）
  * + /api/yt-chat?v=VIDEO_ID[&continuation=…]  （Innertube 聊天含自訂貼圖）
  * Usage: node local-server.js
  */
@@ -491,6 +492,46 @@ async function resolveYtLiveVideoId(channelRaw) {
   throw new Error("yt channel not live");
 }
 
+/** 頻道目前直播：解析 /live 後再確認 isLiveNow（避免回放到已結束場次） */
+async function fetchYtLiveByChannel(channelRaw) {
+  let videoId = null;
+  try {
+    videoId = await resolveYtLiveVideoId(channelRaw);
+  } catch (err) {
+    const msg = String(err && err.message ? err.message : err);
+    if (/not live/i.test(msg)) {
+      return {
+        live: false,
+        liveNow: false,
+        videoId: null,
+        viewers: 0,
+        source: "channel-live",
+      };
+    }
+    throw err;
+  }
+  let viewers;
+  try {
+    viewers = await fetchYtViewers(videoId);
+  } catch (_) {
+    // Innertube／live_stats 暫時失敗時不要 502；視為尚未確認直播
+    return {
+      live: false,
+      liveNow: false,
+      videoId,
+      viewers: 0,
+      source: "channel-live",
+    };
+  }
+  return {
+    videoId,
+    live: !!viewers.live,
+    liveNow: !!viewers.liveNow,
+    viewers: typeof viewers.viewers === "number" ? viewers.viewers : 0,
+    source: viewers.source || "channel-live",
+  };
+}
+
 async function fetchYtChat(videoId, continuation) {
   let apiKey = FALLBACK_INNERTUBE_KEY;
   let cont = String(continuation || "").trim();
@@ -569,6 +610,24 @@ const server = http.createServer((req, res) => {
       return;
     }
 
+    if (pathname === "/api/yt-live") {
+      const channel = String(
+        u.searchParams.get("c") || u.searchParams.get("channel") || ""
+      ).trim();
+      if (!channel) {
+        sendJson(res, 400, { error: "bad channel" });
+        return;
+      }
+      fetchYtLiveByChannel(channel)
+        .then((data) => sendJson(res, 200, data))
+        .catch((err) =>
+          sendJson(res, 502, {
+            error: String(err && err.message ? err.message : err),
+          })
+        );
+      return;
+    }
+
     if (pathname === "/api/yt-chat") {
       const videoIdParam = String(u.searchParams.get("v") || "").trim();
       const channelParam = String(
@@ -627,6 +686,7 @@ server.listen(port, "127.0.0.1", () => {
   console.log("  Local media server");
   console.log("  http://127.0.0.1:" + port + "/");
   console.log("  YT viewers: /api/yt-viewers?v=VIDEO_ID");
+  console.log("  YT live:    /api/yt-live?c=CHANNEL");
   console.log("  YT chat:    /api/yt-chat?v=VIDEO_ID[&continuation=…]");
   console.log("");
   console.log("  Keep this window open.");

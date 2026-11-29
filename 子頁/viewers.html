@@ -160,8 +160,9 @@
         const DECAPI_VIEWERS = (login) =>
           `https://decapi.me/twitch/viewercount/${encodeURIComponent(login)}`;
         const YT_API = "https://www.googleapis.com/youtube/v3";
-        // 自動「找直播」成功後就記住；下播後至少隔這麼久才准再找下一次
-        const YT_REFIND_MS = 2 * 60 * 60 * 1000;
+        // 自動「找直播」：下播／暫時找不到用短冷卻；冷啟動找不到用稍長冷卻（省配額）
+        const YT_REFIND_AFTER_END_MS = 90 * 1000;
+        const YT_REFIND_MS = 5 * 60 * 1000;
         const YT_QUOTA_COOLDOWN_MS = 60 * 60 * 1000;
         const YT_QUOTA_UNTIL_KEY = "my_obs_tools_yt_quota_until";
         const YT_FAIL_LABEL = "無法取得";
@@ -392,6 +393,27 @@
         let ytVideoId = ytVideoParam || null;
         let ytChannelId = null;
         let lastYtResolve = 0;
+        // 已確認結束／非直播的影片 ID：網址參數與 yt-live.js 舊值都可跳過，改自動找新場
+        const endedYtVideoIds = new Set();
+
+        function rememberEndedYtVideo(id) {
+          const v = String(id || "").trim();
+          if (/^[\w-]{11}$/.test(v)) endedYtVideoIds.add(v);
+        }
+
+        function isEndedYtVideo(id) {
+          const v = String(id || "").trim();
+          return !!v && endedYtVideoIds.has(v);
+        }
+
+        function ytProxyBases() {
+          const bases = [];
+          if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(location.origin)) {
+            bases.push(location.origin);
+          }
+          bases.push("http://127.0.0.1:8765");
+          return bases;
+        }
 
         function effectiveLive() {
           if (manualMode === "live") return true;
@@ -791,7 +813,7 @@
 
         async function resolveLiveViaSearch(channelId) {
           // search.list = 100 配額；預設關閉，除非網址加 ytSearch=1
-          if (!allowYtSearch) return null;
+          if (!allowYtSearch || !ytKey) return null;
           const url = `${YT_API}/search?part=snippet&channelId=${encodeURIComponent(
             channelId
           )}&eventType=live&type=video&maxResults=1&key=${encodeURIComponent(ytKey)}`;
@@ -800,6 +822,7 @@
         }
 
         async function resolveLiveViaUploads(channelId) {
+          if (!ytKey) return null;
           // 便宜路徑：channels(1) + playlistItems(1) + videos(1)；可快取 uploads id
           let uploads = readUploadsPlaylistId(channelId);
           if (!uploads) {
@@ -830,6 +853,45 @@
           return live?.id || null;
         }
 
+        /** 本機 8765：頻道 /live → 確認 liveNow 後回傳影片 ID（不耗 Data API） */
+        async function resolveLiveViaWebChannel(channelRaw) {
+          const channel = String(channelRaw || "").trim();
+          if (!channel) return null;
+          let lastErr = null;
+          for (const base of ytProxyBases()) {
+            try {
+              const r = await fetch(
+                base +
+                  "/api/yt-live?c=" +
+                  encodeURIComponent(channel) +
+                  "&t=" +
+                  Date.now(),
+                { cache: "no-store" }
+              );
+              if (!r.ok) throw new Error("proxy " + r.status);
+              const j = await r.json();
+              if (j && j.live === false) {
+                // /live 常會指到上一場 VOD：記住以免反覆撞同一支
+                if (j.videoId) rememberEndedYtVideo(j.videoId);
+                return null;
+              }
+              if (
+                j &&
+                j.live &&
+                j.liveNow === true &&
+                /^[\w-]{11}$/.test(String(j.videoId || ""))
+              ) {
+                return String(j.videoId);
+              }
+              throw new Error("bad proxy live payload");
+            } catch (e) {
+              lastErr = e;
+            }
+          }
+          if (lastErr) console.warn("yt live via web channel", lastErr);
+          return null;
+        }
+
         let sharedOverrideVideoId = null;
         async function refreshSharedLiveOverride() {
           if (!window.MyObsYtLiveSync) return sharedOverrideVideoId;
@@ -845,106 +907,151 @@
           return sharedOverrideVideoId;
         }
 
+        function pickCandidateVideoId(candidates) {
+          for (const id of candidates) {
+            const v = String(id || "").trim();
+            if (/^[\w-]{11}$/.test(v) && !isEndedYtVideo(v)) return v;
+          }
+          return null;
+        }
+
         /**
-         * 優先用入口寫入的 資料/yt-live.js（OBS 可跟著更新），
-         * 再才是網址參數／快取；自動找整場最多一次。
+         * 優先入口 資料/yt-live.js → 網址 ytVideo → 快取；
+         * 若該場已結束則自動改找目前直播（網頁頻道 /live 或 Data API uploads）。
          */
         async function resolveYoutubeLiveVideoId(force = false) {
           await refreshSharedLiveOverride();
-          if (sharedOverrideVideoId) {
-            ytVideoId = sharedOverrideVideoId;
-            return ytVideoId;
-          }
-          if (ytVideoParam) {
-            ytVideoId = ytVideoParam;
-            return ytVideoId;
-          }
-
           const cache = readYtCache();
           if (cache?.channelId) ytChannelId = cache.channelId;
 
-          // 已記住本場直播 → 直接用（後面 videos.list 只查人數）
-          if (!force && (ytVideoId || cache?.videoId)) {
-            ytVideoId = ytVideoId || cache.videoId;
-            return ytVideoId;
+          if (!force) {
+            const known = pickCandidateVideoId([
+              sharedOverrideVideoId,
+              ytVideoId,
+              ytVideoParam,
+              cache?.videoId,
+            ]);
+            if (known) {
+              ytVideoId = known;
+              return ytVideoId;
+            }
+          } else {
+            // force：略過已結束的候選，直接重找
+            ytVideoId = null;
           }
 
           const now = Date.now();
-          // 剛找失敗／剛下播：不要一直重找
-          const waitUntil = Math.max(
-            Number(cache?.huntFailedAt || 0),
-            Number(cache?.endedAt || 0)
-          );
-          if (!force && waitUntil && now - waitUntil < YT_REFIND_MS) {
-            ytVideoId = null;
+          const endedAt = Number(cache?.endedAt || 0);
+          const huntFailedAt = Number(cache?.huntFailedAt || 0);
+          if (!force && endedAt && now - endedAt < YT_REFIND_AFTER_END_MS) {
             return null;
           }
-          if (!force && lastYtResolve && now - lastYtResolve < YT_REFIND_MS && !cache?.videoId) {
+          if (!force && huntFailedAt && now - huntFailedAt < YT_REFIND_MS) {
+            return null;
+          }
+          if (
+            !force &&
+            lastYtResolve &&
+            now - lastYtResolve < YT_REFIND_AFTER_END_MS &&
+            !cache?.videoId
+          ) {
             return null;
           }
 
-          // 自動找直播仍走 Data API；沒金鑰就只能靠手動／入口共用的本場 ID
-          if (!ytKey) {
-            return ytVideoId || null;
-          }
-
-          const channelId = await resolveYoutubeChannelId();
           let id = null;
           let lastErr = null;
-          try {
-            id = await resolveLiveViaUploads(channelId);
-          } catch (e) {
-            lastErr = e;
-            console.warn(e);
-          }
-          if (!id && allowYtSearch) {
+          const channelHint = String(
+            ytChannelId || ytChannel || (cache && cache.channelId) || ""
+          ).trim();
+
+          // 1) 本機伺服器頻道 /live（不耗配額）
+          if (channelHint) {
             try {
-              id = await resolveLiveViaSearch(channelId);
+              id = await resolveLiveViaWebChannel(channelHint);
+              if (id && isEndedYtVideo(id)) id = null;
             } catch (e) {
               lastErr = e;
-              console.warn("yt search failed", e);
+              console.warn(e);
             }
           }
+
+          // 2) Data API uploads／search（需金鑰＋頻道）
+          if (!id && (ytKey || channelHint)) {
+            try {
+              const channelId = ytKey
+                ? await resolveYoutubeChannelId()
+                : /^UC[\w-]{22}$/.test(channelHint)
+                  ? channelHint
+                  : null;
+              if (channelId) {
+                if (!ytChannelId) ytChannelId = channelId;
+                if (ytKey) {
+                  try {
+                    id = await resolveLiveViaUploads(channelId);
+                  } catch (e) {
+                    lastErr = e;
+                    console.warn(e);
+                  }
+                }
+                if (!id && allowYtSearch && ytKey) {
+                  try {
+                    id = await resolveLiveViaSearch(channelId);
+                  } catch (e) {
+                    lastErr = e;
+                    console.warn("yt search failed", e);
+                  }
+                }
+              }
+            } catch (e) {
+              lastErr = e;
+              console.warn(e);
+            }
+          }
+
           lastYtResolve = Date.now();
-          if (id) {
+          if (id && !isEndedYtVideo(id)) {
             ytVideoId = id;
             writeYtCache({
-              channelId,
+              channelId: ytChannelId || channelHint || "",
               videoId: id,
               ts: lastYtResolve,
               foundOnce: true,
             });
             return id;
           }
+          // 剛下播後找不到：用短冷卻繼續試；冷啟動找不到才用較長冷卻
+          const softRetry =
+            force || endedYtVideoIds.size > 0 || Number(cache?.endedAt || 0) > 0;
           writeYtCache({
-            channelId,
+            channelId: ytChannelId || channelHint || "",
             videoId: null,
-            huntFailedAt: lastYtResolve,
             ts: lastYtResolve,
+            ...(softRetry
+              ? { endedAt: lastYtResolve }
+              : { huntFailedAt: lastYtResolve }),
           });
           if (lastErr) throw lastErr;
           return null;
         }
 
         function markYoutubeEnded(videoIdHint) {
-          const channelId = ytChannelId || (readYtCache() || {}).channelId || "";
-          if (!ytVideoParam) {
-            ytVideoId = null;
-            writeYtCache({
-              channelId,
-              videoId: null,
-              endedAt: Date.now(),
-              ts: Date.now(),
-            });
-          } else {
-            writeYtCache({
-              channelId,
-              videoId: ytVideoParam || videoIdHint || null,
-              endedAt: Date.now(),
-              ts: Date.now(),
-            });
-          }
-          lastYtResolve = Date.now();
+          const endedId = videoIdHint || ytVideoId || ytVideoParam || "";
+          rememberEndedYtVideo(endedId);
+          const channelId =
+            ytChannelId ||
+            ytChannel ||
+            (readYtCache() || {}).channelId ||
+            "";
+          ytVideoId = null;
+          writeYtCache({
+            channelId,
+            videoId: null,
+            endedAt: Date.now(),
+            ts: Date.now(),
+            endedVideoId: endedId || null,
+          });
+          // 允許下一次輪詢（或同輪 force）立刻重找
+          lastYtResolve = 0;
         }
 
         async function fetchYoutubeViewersViaApi(videoId) {
@@ -957,32 +1064,26 @@
           const details = json?.items?.[0]?.liveStreamingDetails;
           if (!details || details.actualEndTime) {
             markYoutubeEnded(videoId);
-            return { live: false, viewers: 0, source: "api" };
+            return { live: false, viewers: 0, source: "api", videoId };
           }
-          if (!ytVideoParam) {
-            writeYtCache({
-              channelId: ytChannelId || (readYtCache() || {}).channelId,
-              videoId,
-              ts: Date.now(),
-              foundOnce: true,
-            });
-          }
+          writeYtCache({
+            channelId: ytChannelId || ytChannel || (readYtCache() || {}).channelId,
+            videoId,
+            ts: Date.now(),
+            foundOnce: true,
+          });
           const n = parseInt(details.concurrentViewers || "0", 10);
           return {
             live: true,
             viewers: Number.isNaN(n) ? 0 : n,
             source: "api",
+            videoId,
           };
         }
 
         async function fetchYoutubeViewersViaWeb(videoId) {
-          const bases = [];
-          if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(location.origin)) {
-            bases.push(location.origin);
-          }
-          bases.push("http://127.0.0.1:8765");
           let lastErr = null;
-          for (const base of bases) {
+          for (const base of ytProxyBases()) {
             try {
               const r = await fetch(
                 base +
@@ -1005,20 +1106,19 @@
               }
               if (!j.live || j.liveNow !== true) {
                 markYoutubeEnded(videoId);
-                return { live: false, viewers: 0, source: "web" };
+                return { live: false, viewers: 0, source: "web", videoId };
               }
-              if (!ytVideoParam) {
-                writeYtCache({
-                  channelId: ytChannelId || (readYtCache() || {}).channelId,
-                  videoId,
-                  ts: Date.now(),
-                  foundOnce: true,
-                });
-              }
+              writeYtCache({
+                channelId: ytChannelId || ytChannel || (readYtCache() || {}).channelId,
+                videoId,
+                ts: Date.now(),
+                foundOnce: true,
+              });
               return {
                 live: true,
                 viewers: j.viewers,
                 source: "web",
+                videoId,
               };
             } catch (e) {
               lastErr = e;
@@ -1033,9 +1133,7 @@
           throw new Error("method off");
         }
 
-        async function fetchYoutubeViewers() {
-          const videoId = await resolveYoutubeLiveVideoId(false);
-          if (!videoId) return { live: false, viewers: 0 };
+        async function fetchViewersForVideoId(videoId) {
           const chain = [ytViewersPrimary, ytViewersSecondary].filter(
             (m, i, arr) => m && m !== "off" && arr.indexOf(m) === i
           );
@@ -1050,6 +1148,24 @@
             }
           }
           throw lastErr || new Error("yt viewers failed");
+        }
+
+        async function fetchYoutubeViewers() {
+          const firstId = await resolveYoutubeLiveVideoId(false);
+          if (!firstId) return { live: false, viewers: 0 };
+          const first = await fetchViewersForVideoId(firstId);
+          if (first.live) return first;
+
+          // 舊場已結束：同輪立刻依頻道重找目前直播
+          const nextId = await resolveYoutubeLiveVideoId(true);
+          if (!nextId || nextId === firstId) return first;
+          try {
+            const second = await fetchViewersForVideoId(nextId);
+            return second.live ? second : first;
+          } catch (e) {
+            console.warn("yt viewers after auto-refind failed", e);
+            return first;
+          }
         }
 
         async function refreshYoutube() {
@@ -1067,7 +1183,9 @@
             } else {
               // 未開播／已結束：顯示「無法取得」，不要用 0 假裝有直播
               ytCount = YT_FAIL_LABEL;
-              ytErrTip = "尚未偵測到 YouTube 直播中";
+              ytErrTip = ytChannel
+                ? "尚未偵測到 YouTube 直播中（舊場會自動略過並重找）"
+                : "尚未偵測到 YouTube 直播中（建議填頻道以便自動更新本場）";
             }
           } catch (err) {
             ytLive = false;

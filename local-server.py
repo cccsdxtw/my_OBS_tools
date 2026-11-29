@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Tiny static server with CORS for entry page ping from file://
 # + /api/yt-viewers?v=VIDEO_ID  (YouTube live_stats / innertube, no Data API quota)
+# + /api/yt-live?c=CHANNEL      (channel /live → confirm liveNow, return video id)
 # + /api/yt-chat?v=VIDEO_ID[&continuation=…]  (Innertube chat with custom emoji)
 import json
 import os
@@ -345,6 +346,42 @@ def resolve_yt_live_video_id(channel_raw):
     raise RuntimeError("yt channel not live")
 
 
+def fetch_yt_live_by_channel(channel_raw):
+    """Resolve channel /live then confirm isLiveNow (avoid ended VODs)."""
+    try:
+        video_id = resolve_yt_live_video_id(channel_raw)
+    except Exception as err:
+        if "not live" in str(err).lower():
+            return {
+                "live": False,
+                "liveNow": False,
+                "videoId": None,
+                "viewers": 0,
+                "source": "channel-live",
+            }
+        raise
+    try:
+        viewers = fetch_yt_viewers(video_id)
+    except Exception:
+        # Innertube / live_stats 暫時失敗時不要 502；視為尚未確認直播
+        return {
+            "live": False,
+            "liveNow": False,
+            "videoId": video_id,
+            "viewers": 0,
+            "source": "channel-live",
+        }
+    return {
+        "videoId": video_id,
+        "live": bool(viewers.get("live")),
+        "liveNow": bool(viewers.get("liveNow")),
+        "viewers": int(viewers["viewers"])
+        if isinstance(viewers.get("viewers"), int)
+        else 0,
+        "source": viewers.get("source") or "channel-live",
+    }
+
+
 def fetch_yt_chat(video_id, continuation=""):
     api_key = FALLBACK_INNERTUBE_KEY
     cont = (continuation or "").strip()
@@ -435,6 +472,17 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as err:
                 self._send_json(502, {"error": str(err)})
             return
+        if parsed.path == "/api/yt-live":
+            qs = parse_qs(parsed.query or "")
+            channel = (qs.get("c") or qs.get("channel") or [""])[0].strip()
+            if not channel:
+                self._send_json(400, {"error": "bad channel"})
+                return
+            try:
+                self._send_json(200, fetch_yt_live_by_channel(channel))
+            except Exception as err:
+                self._send_json(502, {"error": str(err)})
+            return
         if parsed.path == "/api/yt-chat":
             qs = parse_qs(parsed.query or "")
             video_id = (qs.get("v") or [""])[0].strip()
@@ -462,6 +510,7 @@ if __name__ == "__main__":
     print("  Local media server")
     print("  http://127.0.0.1:%s/" % PORT)
     print("  YT viewers: /api/yt-viewers?v=VIDEO_ID")
+    print("  YT live:    /api/yt-live?c=CHANNEL")
     print("  YT chat:    /api/yt-chat?v=VIDEO_ID[&continuation=…]")
     print("  Keep this window open.")
     print("")

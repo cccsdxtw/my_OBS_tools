@@ -1667,15 +1667,14 @@
               <button type="button" id="ytClearLiveBtn" class="secondary">清除本場直播</button>
             </div>
             <p class="hint" id="ytLiveStatus" style="margin-top: 6px">
-              建議在入口找一次或手動貼上直播網址。會寫入 <code>資料/yt-live.js</code>，已開著的 OBS
-              來源約數十秒內會跟上（第一次可能要請你選工具資料夾以允許寫入）。金鑰需啟用 YouTube Data API v3。
+              可在入口找一次或手動貼本場網址（會寫入 <code>資料/yt-live.js</code>）。人數頁在舊場結束後會依頻道自動重找目前直播（本機 8765 或 Data API）；聊天／贊助若要共用新 ID，仍建議在入口再按一次「找目前直播」。金鑰需啟用 YouTube Data API v3。
             </p>
 
             <p class="hint" style="margin-top: 14px; margin-bottom: 0; font-weight: 600; color: var(--ink)">
               本機伺服器代理
             </p>
             <p class="hint" style="margin-top: 6px">
-              埠 <code>8765</code>。給三處共用：① YouTube 人數「網頁方式」② 媒體清單含 YouTube ③ YT 聊天貼圖「網頁方式」。開一次即可共用。
+              埠 <code>8765</code>。給四處共用：① YouTube 人數「網頁方式」② 自動找目前直播（<code>/api/yt-live</code>）③ 媒體清單含 YouTube ④ YT 聊天貼圖「網頁方式」。開一次即可共用。
             </p>
             <p class="hint local-server-status" id="localServerStatus" hidden></p>
             <div class="actions" style="margin-top: 8px">
@@ -1942,7 +1941,8 @@
             </div>
             <p class="hint" id="ytViewersMethodHint">
               網頁方式需本機伺服器代理（埠 8765，與上方共用設定／媒體相同），不扣 Data API
-              配額；失敗才改打次要。兩邊都關＝不顯示 YT 人數。找直播若沒填本場網址，仍可能需要 API Key。
+              配額；失敗才改打次要。兩邊都關＝不顯示 YT 人數。有填頻道時，人數頁會在舊場結束後自動找新場（8765 的
+              <code>/api/yt-live</code> 或 Data API）；沒開伺服器且沒用 API 時才需要手動更新本場網址。
             </p>
             <p class="hint local-server-status" id="ytViewersServerStatus" hidden></p>
             <div class="actions" style="margin-top: 8px">
@@ -2015,7 +2015,7 @@
             </div>
             <textarea id="vcUrl" class="url-box" readonly></textarea>
             <p class="hint">
-              建議寬度 220–420、高度 40–60。跟資訊條分開放。框內與「複製／預覽」都是真的去抓人數（不是假資料）；只有確認正在直播才顯示人數，否則 YouTube 顯示「無法取得」。用「網頁方式」時請<strong>重開本機伺服器（8765）</strong>，否則可能仍顯示舊的累計觀看。
+              建議寬度 220–420、高度 40–60。跟資訊條分開放。框內與「複製／預覽」都是真的去抓人數（不是假資料）；只有確認正在直播才顯示人數，否則 YouTube 顯示「無法取得」。有填頻道時，舊場結束會自動重找目前直播。用「網頁方式」時請<strong>重開本機伺服器（8765）</strong>，否則可能仍顯示舊的累計觀看。
             </p>
             <div class="actions">
               <button type="button" id="copyVc">複製人數網址</button>
@@ -2399,7 +2399,7 @@
             <p class="hint">
               自動抓 <strong>Twitch Cheer／小奇點</strong>（聊天 IRC，免 OAuth）與
               <strong>YouTube 超級留言</strong>（用最上方帳號＋API Key）。不支援 Ko-fi。
-              只計算你指定的時段內事件；時段外不計入。YT 直播與留言／人數共用記住的本場 ID（自動找最多一次）。
+              只計算你指定的時段內事件；時段外不計入。YT 直播與留言／人數可共用入口記住的本場 ID；人數頁另可在舊場結束後依頻道自動更新。
             </p>
             <div class="row">
               <div>
@@ -5311,7 +5311,7 @@
           el.value = v == null ? "" : String(v);
         }
 
-        const APP_VERSION = "v3.7.0";
+        const APP_VERSION = "v3.7.1";
         // Twitch Public Client ID（Device Code；勿放 Client Secret）
         const TWITCH_FOLLOW_CLIENT_ID = "e4xrdv8q0d7ij7k7h5ce7os0u0rd5v";
         const TWITCH_FOLLOW_AUTH_KEY = "my_obs_tools_twitch_follow_auth";

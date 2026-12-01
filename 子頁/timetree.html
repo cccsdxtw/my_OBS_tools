@@ -40,17 +40,37 @@
         background: rgba(0, 0, 0, 0.55);
       }
 
-      body.is-error #frame {
+      #loading {
+        position: absolute;
+        left: 12px;
+        top: 12px;
+        margin: 0;
+        padding: 8px 10px;
+        border-radius: 6px;
+        font: 600 13px/1.35 "IBM Plex Sans TC", "Noto Sans TC", "Microsoft JhengHei",
+          "PingFang TC", sans-serif;
+        color: rgba(255, 255, 255, 0.88);
+        background: rgba(0, 0, 0, 0.45);
+        pointer-events: none;
+      }
+
+      body.is-error #frame,
+      body.is-error #loading {
         display: none;
       }
 
       body.is-error #err {
         display: block;
       }
+
+      body.is-ready #loading {
+        display: none;
+      }
     </style>
   </head>
   <body>
     <p id="err">請在入口填 TimeTree 公開日曆網址或 ID</p>
+    <p id="loading">載入 TimeTree 日曆中…</p>
     <iframe
       id="frame"
       title="TimeTree public calendar"
@@ -133,12 +153,16 @@
           return;
         }
 
+        frame.addEventListener("load", () => {
+          document.body.classList.add("is-ready");
+        });
         frame.src = src;
 
         const refreshRaw = params.get("refresh") || params.get("refreshSec") || "";
         const refreshSec = Number(refreshRaw);
         if (Number.isFinite(refreshSec) && refreshSec >= 30) {
           setInterval(() => {
+            document.body.classList.remove("is-ready");
             try {
               const u = new URL(src);
               u.searchParams.set("_r", String(Date.now()));

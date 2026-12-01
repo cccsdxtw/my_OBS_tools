@@ -5095,13 +5095,21 @@
               <span class="side-title">OBS 瀏覽器來源</span>
             </div>
             <textarea id="ttUrl" class="url-box" readonly></textarea>
-            <p class="hint">建議寬度 720–960、高度 520–720（依你要的月曆大小調整）。</p>
+            <p class="hint">
+              建議寬度 720–960、高度 520–720。下方預覽直接連 TimeTree 官方
+              <code>/embed</code>（不受本機
+              <code>file://</code> 限制）；OBS 請仍用上方複製的本機網址。若複製的網址開起來空白，請再按一次入口「覆蓋並重開」，確認有寫入
+              <code>子頁/timetree.html</code>。
+            </p>
             <div class="actions">
               <button type="button" id="copyTt">複製日曆網址</button>
-              <a class="btn secondary" id="openTt" href="#" target="_blank" rel="noopener">預覽</a>
+              <a class="btn secondary" id="openTt" href="#" target="_blank" rel="noopener">開本機頁</a>
+              <a class="btn secondary" id="openTtEmbed" href="#" target="_blank" rel="noopener"
+                >開官方嵌入</a
+              >
             </div>
-            <div class="preview-wrap" style="min-height: 280px">
-              <iframe id="previewTt" title="timetree preview" style="height: 280px"></iframe>
+            <div class="preview-wrap" style="min-height: 360px">
+              <iframe id="previewTt" title="timetree preview" style="height: 360px"></iframe>
             </div>
           </aside>
         </div>
@@ -5378,7 +5386,7 @@
           el.value = v == null ? "" : String(v);
         }
 
-        const APP_VERSION = "v3.7.2";
+        const APP_VERSION = "v3.7.3";
         // Twitch Public Client ID（Device Code；勿放 Client Secret）
         const TWITCH_FOLLOW_CLIENT_ID = "e4xrdv8q0d7ij7k7h5ce7os0u0rd5v";
         const TWITCH_FOLLOW_AUTH_KEY = "my_obs_tools_twitch_follow_auth";
@@ -9266,6 +9274,18 @@
           return "";
         }
 
+        function buildTimetreeEmbedUrl() {
+          const slug = extractTimetreeSlug(
+            fields.ttCalendar && fields.ttCalendar.value
+          );
+          if (!slug) return "";
+          return (
+            "https://timetreeapp.com/public_calendars/" +
+            encodeURIComponent(slug) +
+            "/embed"
+          );
+        }
+
         function buildTimetreeUrl() {
           const url = pageUrl("timetree.html");
           const p = url.searchParams;
@@ -10851,12 +10871,19 @@ function syncYtAfterTwUi() {
           }
 
           const ttHref = buildTimetreeUrl();
+          const ttEmbedHref = buildTimetreeEmbedUrl();
           if ($("ttUrl")) $("ttUrl").value = ttHref;
           if ($("openTt")) $("openTt").href = ttHref;
+          if ($("openTtEmbed")) {
+            $("openTtEmbed").href = ttEmbedHref || "#";
+            $("openTtEmbed").toggleAttribute("hidden", !ttEmbedHref);
+          }
+          // 入口預覽改打官方 /embed：file:// 巢狀 iframe 常會整格空白／破圖
           const ttFrame = $("previewTt");
-          if (ttFrame && ttFrame.dataset.href !== ttHref) {
-            ttFrame.dataset.href = ttHref;
-            ttFrame.src = ttHref;
+          const ttPreviewSrc = ttEmbedHref || "";
+          if (ttFrame && ttFrame.dataset.href !== ttPreviewSrc) {
+            ttFrame.dataset.href = ttPreviewSrc;
+            ttFrame.src = ttPreviewSrc;
           }
 
           const dmHref = buildDanmakuUrl();
@@ -10914,6 +10941,7 @@ function syncYtAfterTwUi() {
             pomoHref,
             flowHref,
             ttHref,
+            ttEmbedHref,
             dmHref,
             popHref,
             walkHref,

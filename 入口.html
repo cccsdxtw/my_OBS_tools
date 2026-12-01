@@ -1606,7 +1606,7 @@
           </a>
           <a href="#group-local">
             <span class="jump-label"><span class="jump-mark">C</span> 免帳號</span>
-            <span class="jump-items">C - ① 倒計時 C - ② 倒數天數 C - ③ 遊戲名稱 C - ⑤ 媒體 C - ⑥ 番茄鐘 C - ⑦ 心流</span>
+            <span class="jump-items">C - ① 倒計時 C - ② 倒數天數 C - ③ 遊戲名稱 C - ⑤ 媒體 C - ⑥ 番茄鐘 C - ⑦ 心流 C - ⑧ TimeTree</span>
           </a>
         </nav>
       </div>
@@ -4039,7 +4039,7 @@
           <div class="band-group-mark" aria-hidden="true">C</div>
           <div class="band-group-text">
             <h2 class="band-group-title">免帳號</h2>
-            <p class="band-group-desc">C - ① 倒計時 C - ② 倒數天數 C - ③ 遊戲名稱 C - ⑤ 媒體 C - ⑥ 番茄鐘 C - ⑦ 心流</p>
+            <p class="band-group-desc">C - ① 倒計時 C - ② 倒數天數 C - ③ 遊戲名稱 C - ⑤ 媒體 C - ⑥ 番茄鐘 C - ⑦ 心流 C - ⑧ TimeTree</p>
           </div>
         </div>
 
@@ -5039,6 +5039,73 @@
           </aside>
         </div>
 </div>
+<div class="tool-block" data-tool="timetree" data-group="local">
+<!-- C - ⑧ TimeTree 日曆 -->
+
+        <div class="band">
+          <section class="card">
+            <div class="card-head">
+              <h2>C - ⑧ TimeTree 日曆</h2>
+              <span class="side-title">公開行事曆嵌入</span>
+            </div>
+            <p class="hint">
+              嵌入 TimeTree<strong>公開日曆</strong>到 OBS。可貼完整網址或只填 ID（例如
+              <code>cccsdxtw</code>）。本工具會自動改走官方
+              <code>/embed</code> 路徑，才能在瀏覽器來源裡顯示。
+            </p>
+            <div class="field">
+              <label for="ttCalendar">公開日曆網址或 ID</label>
+              <input
+                id="ttCalendar"
+                type="text"
+                value="cccsdxtw"
+                placeholder="cccsdxtw 或 https://timetreeapp.com/public_calendars/…"
+              />
+            </div>
+            <div class="row">
+              <div>
+                <label for="ttRefresh">自動重整（秒）</label>
+                <input
+                  id="ttRefresh"
+                  type="number"
+                  min="0"
+                  max="86400"
+                  step="30"
+                  value="0"
+                  placeholder="0＝不重整"
+                />
+              </div>
+              <div>
+                <label for="ttBg">頁面底色</label>
+                <input id="ttBg" type="text" value="transparent" placeholder="transparent" />
+              </div>
+            </div>
+            <p class="hint">
+              日曆內容由 TimeTree 提供（含「Powered by TimeTree」）。想改外框色／是否顯示日曆名，可到
+              TimeTree 管理後台的「Embed Calendar」調整後，把那邊的公開網址貼回上方即可。自動重整
+              0＝不重整；若要定時刷新建議 300 以上。
+            </p>
+          </section>
+
+          <div class="band-divider" aria-hidden="true"></div>
+
+          <aside class="card">
+            <div class="card-head">
+              <h2>C - ⑧ TimeTree 網址</h2>
+              <span class="side-title">OBS 瀏覽器來源</span>
+            </div>
+            <textarea id="ttUrl" class="url-box" readonly></textarea>
+            <p class="hint">建議寬度 720–960、高度 520–720（依你要的月曆大小調整）。</p>
+            <div class="actions">
+              <button type="button" id="copyTt">複製日曆網址</button>
+              <a class="btn secondary" id="openTt" href="#" target="_blank" rel="noopener">預覽</a>
+            </div>
+            <div class="preview-wrap" style="min-height: 280px">
+              <iframe id="previewTt" title="timetree preview" style="height: 280px"></iframe>
+            </div>
+          </aside>
+        </div>
+</div>
       </div>
 
       <div class="note">
@@ -5350,6 +5417,7 @@
           "子頁/media.html",
           "子頁/pomodoro.html",
           "子頁/flowtime.html",
+          "子頁/timetree.html",
           "子頁/yt-bridge.html",
           "啟動本機伺服器.bat",
           "local-server.js",
@@ -5620,6 +5688,7 @@
             "子頁/media.html",
             "子頁/pomodoro.html",
             "子頁/flowtime.html",
+            "子頁/timetree.html",
             "子頁/danmaku.html",
             "子頁/chat-pop.html",
             "子頁/chat-walk.html",
@@ -5868,6 +5937,7 @@
           "media",
           "pomodoro",
           "flowtime",
+          "timetree",
         ];
         const TOOL_ORDER_KEY = "laji_obs_toolbox_tool_order";
         const LAYOUT_MODE_KEY = "laji_obs_toolbox_layout_mode";
@@ -7565,6 +7635,9 @@
           flowPanelImg: $("flowPanelImg"),
           flowPanelFit: $("flowPanelFit"),
           flowPanelInset: $("flowPanelInset"),
+          ttCalendar: $("ttCalendar"),
+          ttRefresh: $("ttRefresh"),
+          ttBg: $("ttBg"),
           dmUseChatExtra: $("dmUseChatExtra"),
           dmSource: $("dmSource"),
           dmDir: $("dmDir"),
@@ -9182,6 +9255,33 @@
           return url.toString();
         }
 
+        function extractTimetreeSlug(raw) {
+          const s = String(raw || "").trim();
+          if (!s) return "";
+          const fromPath = s.match(
+            /timetreeapp\.com\/public_calendars\/([A-Za-z0-9_-]+)/i
+          );
+          if (fromPath) return fromPath[1];
+          if (/^[A-Za-z0-9_-]+$/.test(s)) return s;
+          return "";
+        }
+
+        function buildTimetreeUrl() {
+          const url = pageUrl("timetree.html");
+          const p = url.searchParams;
+          const slug = extractTimetreeSlug(
+            fields.ttCalendar && fields.ttCalendar.value
+          );
+          if (slug) p.set("c", slug);
+          const refresh = Number(fields.ttRefresh && fields.ttRefresh.value);
+          if (Number.isFinite(refresh) && refresh >= 30) {
+            p.set("refresh", String(Math.round(refresh)));
+          }
+          const bg = String((fields.ttBg && fields.ttBg.value) || "").trim();
+          if (bg && bg !== "transparent") p.set("bg", bg);
+          return url.href;
+        }
+
         function buildFlowtimeUrl(opts) {
           const options = opts || {};
           const url = pageUrl("flowtime.html");
@@ -10750,6 +10850,15 @@ function syncYtAfterTwUi() {
             flowFrame.src = flowDemoHref;
           }
 
+          const ttHref = buildTimetreeUrl();
+          if ($("ttUrl")) $("ttUrl").value = ttHref;
+          if ($("openTt")) $("openTt").href = ttHref;
+          const ttFrame = $("previewTt");
+          if (ttFrame && ttFrame.dataset.href !== ttHref) {
+            ttFrame.dataset.href = ttHref;
+            ttFrame.src = ttHref;
+          }
+
           const dmHref = buildDanmakuUrl();
           const dmDemoHref = buildDanmakuUrl({ demo: true });
           if ($("dmUrl")) $("dmUrl").value = dmHref;
@@ -10804,6 +10913,7 @@ function syncYtAfterTwUi() {
             mediaHref,
             pomoHref,
             flowHref,
+            ttHref,
             dmHref,
             popHref,
             walkHref,
@@ -10853,6 +10963,14 @@ function syncYtAfterTwUi() {
             const { flowHref } = buildUrls();
             if ($("flowUrl")) $("flowUrl").select();
             await copyText(flowHref, copyFlowBtn, "複製心流網址");
+          });
+        }
+        const copyTtBtn = $("copyTt");
+        if (copyTtBtn) {
+          copyTtBtn.addEventListener("click", async () => {
+            const { ttHref } = buildUrls();
+            if ($("ttUrl")) $("ttUrl").select();
+            await copyText(ttHref, copyTtBtn, "複製日曆網址");
           });
         }
 

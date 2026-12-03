@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OBS TimeTree 日曆</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+      }
+
+      p {
+        margin: 0;
+        padding: 16px 18px;
+        font: 600 15px/1.45 "IBM Plex Sans TC", "Noto Sans TC", "Microsoft JhengHei",
+          "PingFang TC", sans-serif;
+        color: rgba(255, 255, 255, 0.9);
+        background: rgba(0, 0, 0, 0.55);
+      }
+    </style>
+  </head>
+  <body>
+    <p id="err">請回入口重新複製 TimeTree 官方 /embed 網址</p>
+    <script>
+      (function () {
+        const params = new URLSearchParams(location.search);
+
+        function extractSlug(raw) {
+          const s = String(raw || "").trim();
+          if (!s) return "";
+          const fromPath = s.match(
+            /timetreeapp\.com\/public_calendars\/([A-Za-z0-9_-]+)/i
+          );
+          if (fromPath) return fromPath[1];
+          if (/^[A-Za-z0-9_-]+$/.test(s)) return s;
+          return "";
+        }
+
+        const directEmbed = (params.get("embed") || params.get("embedUrl") || "").trim();
+        const slug = extractSlug(
+          params.get("c") ||
+            params.get("calendar") ||
+            params.get("id") ||
+            params.get("url") ||
+            params.get("src") ||
+            ""
+        );
+        let src = "";
+        if (
+          /^https:\/\/timetreeapp\.com\/public_calendars\/[A-Za-z0-9_-]+\/embed/i.test(
+            directEmbed
+          )
+        ) {
+          src = directEmbed;
+        } else if (slug) {
+          const u = new URL(
+            "https://timetreeapp.com/public_calendars/" +
+              encodeURIComponent(slug) +
+              "/embed"
+          );
+          params.forEach((v, k) => {
+            if (
+              /^(c|calendar|id|url|src|embed|embedUrl|bg|refresh|refreshSec|t)$/i.test(
+                k
+              )
+            ) {
+              return;
+            }
+            if (!u.searchParams.has(k)) u.searchParams.set(k, v);
+          });
+          src = u.toString();
+        }
+        if (src) location.replace(src);
+      })();
+    </script>
+  </body>
+</html>

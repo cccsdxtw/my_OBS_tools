@@ -5364,7 +5364,7 @@
           el.value = v == null ? "" : String(v);
         }
 
-        const APP_VERSION = "v3.7.5";
+        const APP_VERSION = "v3.7.6";
         // Twitch Public Client ID（Device Code；勿放 Client Secret）
         const TWITCH_FOLLOW_CLIENT_ID = "e4xrdv8q0d7ij7k7h5ce7os0u0rd5v";
         const TWITCH_FOLLOW_AUTH_KEY = "my_obs_tools_twitch_follow_auth";
@@ -5403,6 +5403,7 @@
           "子頁/media.html",
           "子頁/pomodoro.html",
           "子頁/flowtime.html",
+          "子頁/timetree.html",
           "子頁/yt-bridge.html",
           "啟動本機伺服器.bat",
           "local-server.js",
@@ -5649,7 +5650,9 @@
         }
 
         async function resolveUpdateFileList(tag, commitSha) {
-          const merged = new Set(UPDATE_FILES);
+          // 抓到新版清單就以它為準，不要把本機舊清單裡已刪除的檔再併進去。
+          // v3.7.2／v3.7.3 仍會硬抓 子頁/timetree.html，所以該檔要留在新版裡。
+          let merged = null;
           try {
             const res = await fetchUpdateResponse(
               tag,
@@ -5657,12 +5660,14 @@
               commitSha
             );
             const data = await res.json();
-            if (Array.isArray(data.files)) {
+            if (Array.isArray(data.files) && data.files.length) {
+              merged = new Set();
               data.files.forEach((n) => {
                 if (n && typeof n === "string") merged.add(n);
               });
             }
           } catch (_) {}
+          if (!merged) merged = new Set(UPDATE_FILES);
           // 舊入口升級時清單可能沒有這些；強制補上避免空白覆蓋頁
           [
             "panel-bg.js",
@@ -5750,7 +5755,7 @@
             }
           }
           if (failed.length) {
-            throw new Error("覆蓋失敗：" + failed.join("、"));
+            throw new Error(failed.join("、"));
           }
           const entry = payloads.find((p) => p.name === "入口.html");
           if (!entry || entry.binary || !entryHasAppVersion(entry.data, tag)) {

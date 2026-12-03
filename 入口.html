@@ -1494,41 +1494,12 @@
         font-size: 0.88rem;
       }
 
-      .history-pick {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 10px;
-      }
-
-      .history-menu-btn,
-      .history-more {
-        font: inherit;
-        font-size: 0.9rem;
-        font-weight: 600;
-        color: var(--ink);
-        background: var(--input-bg);
-        border: 1px solid var(--line);
-        border-radius: 10px;
-        padding: 8px 12px;
-        cursor: pointer;
-      }
-
-      .history-menu-btn:hover,
-      .history-more:hover {
-        border-color: var(--accent);
-      }
-
       .history-menu {
-        margin-top: 10px;
         border: 1px solid var(--line);
         border-radius: 12px;
         background: var(--input-bg);
-        overflow: hidden;
-      }
-
-      .history-menu[hidden] {
-        display: none;
+        max-height: 20.5rem;
+        overflow-y: auto;
       }
 
       .history-menu ul {
@@ -1554,14 +1525,6 @@
       .history-menu li button:hover,
       .history-menu li button.is-selected {
         background: var(--steps-bg);
-        color: var(--accent);
-      }
-
-      .history-more {
-        width: 100%;
-        border: 0;
-        border-radius: 0;
-        background: transparent;
         color: var(--accent);
       }
 
@@ -5374,22 +5337,15 @@
         <div class="credits-head">
           <div>
             <h2>歷史版本</h2>
-            <p>選一個已發布的版本。選了會關掉自動更新。</p>
+            <p>清單直接展開，上下滑動後點一下，就覆蓋到那一版，並關掉自動更新。</p>
           </div>
           <button type="button" class="credits-toggle" id="historyVersionsToggle" aria-expanded="true">
             收合
           </button>
         </div>
         <div class="credits-body" id="historyVersionsBody">
-          <div class="history-pick">
-            <button type="button" class="history-menu-btn" id="historyVersionMenuBtn" aria-expanded="false">
-              請選擇版本
-            </button>
-            <span class="apply-status" id="historyVersionHint">一次顯示 10 個</span>
-          </div>
-          <div class="history-menu" id="historyVersionMenu" hidden>
+          <div class="history-menu" id="historyVersionMenu">
             <ul id="historyVersionList"></ul>
-            <button type="button" class="history-more" id="historyVersionMore" hidden>再顯示 10 個</button>
           </div>
         </div>
       </section>
@@ -5459,7 +5415,7 @@
           el.value = v == null ? "" : String(v);
         }
 
-        const APP_VERSION = "v3.8.1";
+        const APP_VERSION = "v3.8.2";
         // Twitch Public Client ID（Device Code；勿放 Client Secret）
         const TWITCH_FOLLOW_CLIENT_ID = "e4xrdv8q0d7ij7k7h5ce7os0u0rd5v";
         const TWITCH_FOLLOW_AUTH_KEY = "my_obs_tools_twitch_follow_auth";
@@ -5523,13 +5479,10 @@
         const versionStatus = $("versionStatus");
         const brandVersion = $("brandVersion");
         const autoUpdateCheck = $("autoUpdateCheck");
-        const historyVersionMenuBtn = $("historyVersionMenuBtn");
         const historyVersionMenu = $("historyVersionMenu");
         const historyVersionList = $("historyVersionList");
-        const historyVersionMore = $("historyVersionMore");
         const releaseByTag = new Map();
         let historyTags = [];
-        let historyVisibleCount = 10;
         let applyTimer = 0;
         let versionMsg = `本機 ${APP_VERSION}`;
         let versionKind = null;
@@ -6431,8 +6384,7 @@
               const toggleHistory = () =>
                 setCollapsed(historySec, !historySec.classList.contains("is-collapsed"));
               bindEl.addEventListener("click", (ev) => {
-                if (ev.target.closest("a, input, select, textarea, label, button.history-menu-btn, .history-menu"))
-                  return;
+                if (ev.target.closest("a, input, select, textarea, label, .history-menu")) return;
                 toggleHistory();
               });
               bindEl.addEventListener("keydown", (ev) => {
@@ -6855,21 +6807,16 @@
         }
 
         function historyLabel(tag) {
-          if (!tag) return "請選擇版本";
+          if (!tag) return "";
           return tag === APP_VERSION ? tag + "（本機）" : tag;
-        }
-
-        function setHistoryButton(tag) {
-          if (!historyVersionMenuBtn) return;
-          historyVersionMenuBtn.textContent = historyLabel(tag);
         }
 
         function renderHistoryChoices() {
           if (!historyVersionList) return;
-          const shown = historyTags.slice(0, historyVisibleCount);
           const selected = localStorage.getItem(pinnedVersionKey) || "";
+          const scroll = historyVersionMenu ? historyVersionMenu.scrollTop : 0;
           historyVersionList.innerHTML = "";
-          shown.forEach((tag) => {
+          historyTags.forEach((tag) => {
             const li = document.createElement("li");
             const btn = document.createElement("button");
             btn.type = "button";
@@ -6877,20 +6824,16 @@
             if (tag === selected) btn.classList.add("is-selected");
             btn.addEventListener("click", () => {
               applyHistorySelection(tag);
-              if (historyVersionMenu) historyVersionMenu.hidden = true;
-              if (historyVersionMenuBtn) historyVersionMenuBtn.setAttribute("aria-expanded", "false");
+              if (tag !== APP_VERSION) installAndReopen({ tag });
             });
             li.appendChild(btn);
             historyVersionList.appendChild(li);
           });
-          if (historyVersionMore) {
-            historyVersionMore.hidden = shown.length >= historyTags.length;
-          }
+          if (historyVersionMenu) historyVersionMenu.scrollTop = scroll;
         }
 
         function clearHistorySelection() {
           localStorage.removeItem(pinnedVersionKey);
-          setHistoryButton("");
           renderHistoryChoices();
         }
 
@@ -6898,7 +6841,6 @@
           if (!tag) return;
           versionCheckGen += 1;
           localStorage.setItem(pinnedVersionKey, tag);
-          setHistoryButton(tag);
           renderHistoryChoices();
           setAutoUpdateEnabled(false);
           if (tag === APP_VERSION) {
@@ -6946,7 +6888,6 @@
             (!autoUpdateCheck.checked || (pendingUpdate && pendingUpdate.tag === keep))
           ) {
             if (!pendingUpdate || pendingUpdate.tag !== keep) applyHistorySelection(keep);
-            else setHistoryButton(keep);
           }
         }
 
@@ -7630,24 +7571,7 @@
           } else
             renderVersionStatus(`本機 ${APP_VERSION} · 自動更新已關，仍可按「檢查更新」`, null);
         });
-        if (historyVersionMenuBtn && historyVersionMenu) {
-          historyVersionMenuBtn.addEventListener("click", () => {
-            const open = historyVersionMenu.hidden;
-            historyVersionMenu.hidden = !open;
-            historyVersionMenuBtn.setAttribute("aria-expanded", open ? "true" : "false");
-            if (open) {
-              historyVisibleCount = 10;
-              renderHistoryChoices();
-            }
-          });
-          if (historyVersionMore) {
-            historyVersionMore.addEventListener("click", () => {
-              historyVisibleCount += 10;
-              renderHistoryChoices();
-            });
-          }
-          loadReleaseHistory().catch(() => {});
-        }
+        if (historyVersionList) loadReleaseHistory().catch(() => {});
         checkUpdateBtn.addEventListener("click", () =>
           checkLatestVersion({ autoInstall: true })
         );

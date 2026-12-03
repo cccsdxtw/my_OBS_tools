@@ -1494,6 +1494,18 @@
         font-size: 0.88rem;
       }
 
+      .version-controls select {
+        font: inherit;
+        font-size: 0.88rem;
+        font-weight: 600;
+        color: var(--ink);
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 7px 8px;
+        max-width: 9.5rem;
+      }
+
       .apply-status {
         margin: 0;
         color: var(--muted);
@@ -5317,6 +5329,12 @@
               自動更新
             </label>
             <button type="button" class="secondary" id="checkUpdateBtn">檢查更新</button>
+            <label>
+              歷史版本
+              <select id="historyVersionSelect" aria-label="歷史版本">
+                <option value="">請選擇</option>
+              </select>
+            </label>
           </div>
           <p class="apply-status" id="versionStatus">本機 v2.1.0</p>
         </div>
@@ -5364,13 +5382,15 @@
           el.value = v == null ? "" : String(v);
         }
 
-        const APP_VERSION = "v3.7.7";
+        const APP_VERSION = "v3.8.0";
         // Twitch Public Client ID（Device Code；勿放 Client Secret）
         const TWITCH_FOLLOW_CLIENT_ID = "e4xrdv8q0d7ij7k7h5ce7os0u0rd5v";
         const TWITCH_FOLLOW_AUTH_KEY = "my_obs_tools_twitch_follow_auth";
         const TWITCH_FOLLOW_SCOPES = "moderator:read:followers";
         const RELEASES_API =
           "https://api.github.com/repos/cccsdxtw/my_OBS_tools/releases/latest";
+        const RELEASES_LIST_API =
+          "https://api.github.com/repos/cccsdxtw/my_OBS_tools/releases?per_page=100";
         const RELEASES_PAGE = "https://github.com/cccsdxtw/my_OBS_tools/releases/latest";
         // 「覆蓋並重開」會逐一抓這些檔寫入本機。漏列會造成新版入口指到不存在的子頁（例如計數器空白）。
         // 不要列入 資料/帳號.txt，避免升級把使用者帳號蓋成空白範本。
@@ -5414,6 +5434,7 @@
         const ACCOUNT_TXT = "資料/帳號.txt";
         const themeKey = "laji_obs_toolbox_theme";
         const autoUpdateKey = "my_obs_tools_auto_version_check";
+        const pinnedVersionKey = "my_obs_tools_pinned_version";
         const dirHandleDb = "my_obs_tools_fs";
         const dirHandleStore = "handles";
         const dirHandleKey = "installDir";
@@ -5425,10 +5446,13 @@
         const versionStatus = $("versionStatus");
         const brandVersion = $("brandVersion");
         const autoUpdateCheck = $("autoUpdateCheck");
+        const historyVersionSelect = $("historyVersionSelect");
+        const releaseByTag = new Map();
         let applyTimer = 0;
         let versionMsg = `本機 ${APP_VERSION}`;
         let versionKind = null;
         let pendingUpdate = null;
+        let versionCheckGen = 0;
         if (brandVersion) brandVersion.textContent = APP_VERSION;
 
         function readAutoUpdatePref() {
@@ -6615,7 +6639,7 @@
           return true;
         }
 
-        function showUpdateAvailable(latestTag, zip) {
+        function showUpdateAvailable(latestTag, zip, statusText) {
           pendingUpdate = { tag: latestTag, zip };
           const canInstall = canUseDirPicker();
           installUpdateBtn.hidden = !canInstall;
@@ -6626,10 +6650,12 @@
           versionStatus.classList.toggle("is-warn", true);
           versionStatus.classList.toggle("is-ok", false);
           versionKind = "warn";
-          versionMsg = `有新版本 ${latestTag}（本機 ${APP_VERSION}）`;
-          const tip = canInstall
-            ? `有新版本 ${latestTag}（本機 ${APP_VERSION}）· 可覆蓋本機資料夾並重開`
-            : `有新版本 ${latestTag}（本機 ${APP_VERSION}）· 請下載 zip 後手動覆蓋`;
+          versionMsg = statusText || `有新版本 ${latestTag}（本機 ${APP_VERSION}）`;
+          const tip =
+            statusText ||
+            (canInstall
+              ? `有新版本 ${latestTag}（本機 ${APP_VERSION}）· 可覆蓋本機資料夾並重開`
+              : `有新版本 ${latestTag}（本機 ${APP_VERSION}）· 請下載 zip 後手動覆蓋`);
           versionStatus.innerHTML = "";
           versionStatus.appendChild(document.createTextNode(tip));
           if (!canInstall && !zip) {
@@ -6708,16 +6734,94 @@
           }
         }
 
+        function setAutoUpdateEnabled(on) {
+          autoUpdateCheck.checked = !!on;
+          localStorage.setItem(autoUpdateKey, on ? "1" : "0");
+        }
+
+        function clearHistorySelection() {
+          if (historyVersionSelect) historyVersionSelect.value = "";
+          localStorage.removeItem(pinnedVersionKey);
+        }
+
+        function applyHistorySelection(tag) {
+          if (!tag || !historyVersionSelect) return;
+          versionCheckGen += 1;
+          localStorage.setItem(pinnedVersionKey, tag);
+          setAutoUpdateEnabled(false);
+          if (tag === APP_VERSION) {
+            clearPendingUpdate();
+            renderVersionStatus(`已選擇 ${tag}（本機版本）· 自動更新已關`, "ok");
+            return;
+          }
+          const data = releaseByTag.get(tag);
+          const zip = data ? pickZipAsset(data, tag) : null;
+          const canInstall = canUseDirPicker();
+          const tip = canInstall
+            ? `已選歷史版本 ${tag} · 自動更新已關 · 可覆蓋並重開`
+            : `已選歷史版本 ${tag} · 自動更新已關 · 請下載 zip 後手動覆蓋`;
+          showUpdateAvailable(tag, zip, tip);
+        }
+
+        async function loadReleaseHistory() {
+          if (!historyVersionSelect) return;
+          const all = [];
+          for (let page = 1; page <= 5; page++) {
+            const res = await fetch(RELEASES_LIST_API + "&page=" + page, {
+              headers: { Accept: "application/vnd.github+json" },
+            });
+            if (!res.ok) break;
+            const data = await res.json();
+            if (!Array.isArray(data) || !data.length) break;
+            all.push.apply(all, data);
+            if (data.length < 100) break;
+          }
+          const tags = [];
+          all.forEach((rel) => {
+            if (!rel || rel.draft || rel.prerelease) return;
+            const tag = String(rel.tag_name || "").trim();
+            if (!parseVer(tag) || releaseByTag.has(tag)) return;
+            releaseByTag.set(tag, rel);
+            tags.push(tag);
+          });
+          tags.sort((a, b) => cmpVer(parseVer(b), parseVer(a)));
+          const keep =
+            historyVersionSelect.value || localStorage.getItem(pinnedVersionKey) || "";
+          historyVersionSelect.innerHTML = "";
+          const blank = document.createElement("option");
+          blank.value = "";
+          blank.textContent = "請選擇";
+          historyVersionSelect.appendChild(blank);
+          tags.forEach((tag) => {
+            const opt = document.createElement("option");
+            opt.value = tag;
+            opt.textContent = tag === APP_VERSION ? tag + "（本機）" : tag;
+            historyVersionSelect.appendChild(opt);
+          });
+          if (
+            keep &&
+            releaseByTag.has(keep) &&
+            (!autoUpdateCheck.checked || (pendingUpdate && pendingUpdate.tag === keep))
+          ) {
+            historyVersionSelect.value = keep;
+            if (!pendingUpdate || pendingUpdate.tag !== keep) applyHistorySelection(keep);
+          }
+        }
+
         async function checkLatestVersion(opts) {
           const autoInstall = !!(opts && opts.autoInstall);
+          const gen = (versionCheckGen += 1);
+          clearHistorySelection();
           clearPendingUpdate();
           renderVersionStatus(`本機 ${APP_VERSION} · 檢查中…`, null);
           try {
             const res = await fetch(RELEASES_API, {
               headers: { Accept: "application/vnd.github+json" },
             });
+            if (gen !== versionCheckGen) return;
             if (!res.ok) throw new Error("release api " + res.status);
             const data = await res.json();
+            if (gen !== versionCheckGen) return;
             const latestTag = String(data.tag_name || "").trim();
             const local = parseVer(APP_VERSION);
             const remote = parseVer(latestTag);
@@ -7378,10 +7482,30 @@
 
         autoUpdateCheck.addEventListener("change", () => {
           localStorage.setItem(autoUpdateKey, autoUpdateCheck.checked ? "1" : "0");
-          if (autoUpdateCheck.checked) checkLatestVersion({ autoInstall: false });
-          else
+          if (autoUpdateCheck.checked) {
+            clearHistorySelection();
+            checkLatestVersion({ autoInstall: false });
+          } else
             renderVersionStatus(`本機 ${APP_VERSION} · 自動更新已關，仍可按「檢查更新」`, null);
         });
+        if (historyVersionSelect) {
+          historyVersionSelect.addEventListener("change", () => {
+            const tag = historyVersionSelect.value;
+            if (!tag) {
+              localStorage.removeItem(pinnedVersionKey);
+              clearPendingUpdate();
+              renderVersionStatus(
+                autoUpdateCheck.checked
+                  ? `本機 ${APP_VERSION}`
+                  : `本機 ${APP_VERSION} · 自動更新已關，仍可按「檢查更新」`,
+                null
+              );
+              return;
+            }
+            applyHistorySelection(tag);
+          });
+          loadReleaseHistory().catch(() => {});
+        }
         checkUpdateBtn.addEventListener("click", () =>
           checkLatestVersion({ autoInstall: true })
         );

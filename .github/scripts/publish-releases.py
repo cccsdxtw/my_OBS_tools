@@ -8,10 +8,12 @@ Set DRY_RUN=1 to build the zip without tagging or publishing.
 """
 
 import glob
+import io
 import json
 import os
 import subprocess
 import sys
+import tarfile
 import time
 import zipfile
 
@@ -43,6 +45,22 @@ def git_bytes(args):
     return result.stdout
 
 
+def tree_files(commit):
+    raw = git_bytes(["git", "archive", "--format=tar", commit])
+    archive = tarfile.open(fileobj=io.BytesIO(raw), mode="r:")
+    files = {}
+    for member in archive.getmembers():
+        if not member.isfile():
+            continue
+        path = member.name
+        if any(part.startswith(".") for part in path.split("/")):
+            continue
+        files[path] = archive.extractfile(member).read()
+    if not files:
+        raise SystemExit(f"{commit} has no files to pack")
+    return files
+
+
 def resolve_commit(tag):
     peeled = run(["git", "rev-parse", "--verify", f"{tag}^{{commit}}"], check=False)
     if peeled.returncode == 0:
@@ -50,29 +68,17 @@ def resolve_commit(tag):
     return (os.environ.get("GITHUB_SHA") or run(["git", "rev-parse", "HEAD"]).stdout).strip()
 
 
-def listed_files(commit):
-    text = git_bytes(["git", "ls-tree", "-r", "--name-only", commit]).decode()
-    files = []
-    for path in text.splitlines():
-        if path and not any(part.startswith(".") for part in path.split("/")):
-            files.append(path)
-    if not files:
-        raise SystemExit(f"{commit} has no files to pack")
-    return files
-
-
-def build_zip(commit, dest):
+def build_zip(files, commit, dest):
     stamp = int(git_bytes(["git", "log", "-1", "--format=%ct", commit]).decode().strip())
     date_time = time.gmtime(stamp)[:6]
     with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for path in listed_files(commit):
-            data = git_bytes(["git", "show", f"{commit}:{path}"])
+        for path in sorted(files):
             info = zipfile.ZipInfo(path)
             info.date_time = date_time
             info.compress_type = zipfile.ZIP_DEFLATED
             info.flag_bits |= 0x800
             info.external_attr = 0o644 << 16
-            archive.writestr(info, data)
+            archive.writestr(info, files[path])
 
 
 def release_exists(tag):
@@ -147,13 +153,15 @@ def main():
             raise SystemExit(f"{path}: title and body are required")
 
         commit = resolve_commit(tag)
-        html = git_bytes(["git", "show", f"{commit}:入口.html"])
+        files = tree_files(commit)
+        html = files.get("入口.html", b"")
         if f'APP_VERSION = "{tag}"'.encode() not in html:
-            raise SystemExit(f"{commit} 入口.html is not {tag}")
+            names = [name for name in files if name.endswith(".html")]
+            raise SystemExit(f"{commit} 入口.html is not {tag}; html files: {names}")
 
         asset = f"my_OBS_tools-{tag}.zip"
         zip_path = f"/tmp/{asset}"
-        build_zip(commit, zip_path)
+        build_zip(files, commit, zip_path)
         print(f"zip: {zip_path} ({os.path.getsize(zip_path)} bytes) from {commit}")
 
         if release_exists(tag):

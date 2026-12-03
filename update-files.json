@@ -27,12 +27,12 @@
     "子頁/media.html",
     "子頁/pomodoro.html",
     "子頁/flowtime.html",
-    "子頁/timetree.html",
     "子頁/yt-bridge.html",
     "啟動本機伺服器.bat",
     "local-server.js",
     "local-server.py",
     "圖片/說明.txt",
     "README.md"
-  ]
+  ],
+  "removed": ["子頁/timetree.html"]
 }

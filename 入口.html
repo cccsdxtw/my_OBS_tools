@@ -5364,7 +5364,7 @@
           el.value = v == null ? "" : String(v);
         }
 
-        const APP_VERSION = "v3.7.6";
+        const APP_VERSION = "v3.7.7";
         // Twitch Public Client ID（Device Code；勿放 Client Secret）
         const TWITCH_FOLLOW_CLIENT_ID = "e4xrdv8q0d7ij7k7h5ce7os0u0rd5v";
         const TWITCH_FOLLOW_AUTH_KEY = "my_obs_tools_twitch_follow_auth";
@@ -5403,7 +5403,6 @@
           "子頁/media.html",
           "子頁/pomodoro.html",
           "子頁/flowtime.html",
-          "子頁/timetree.html",
           "子頁/yt-bridge.html",
           "啟動本機伺服器.bat",
           "local-server.js",
@@ -5649,10 +5648,10 @@
           throw lastErr || new Error("fetch " + name);
         }
 
-        async function resolveUpdateFileList(tag, commitSha) {
-          // 抓到新版清單就以它為準，不要把本機舊清單裡已刪除的檔再併進去。
-          // v3.7.2／v3.7.3 仍會硬抓 子頁/timetree.html，所以該檔要留在新版裡。
-          let merged = null;
+        async function resolveUpdateManifest(tag, commitSha) {
+          // 抓到新版清單就以它為準。removed 裡的檔代表功能已拿掉，不可再抓，也不要被舊清單補回。
+          let listed = null;
+          const removed = [];
           try {
             const res = await fetchUpdateResponse(
               tag,
@@ -5661,13 +5660,19 @@
             );
             const data = await res.json();
             if (Array.isArray(data.files) && data.files.length) {
-              merged = new Set();
+              listed = [];
               data.files.forEach((n) => {
-                if (n && typeof n === "string") merged.add(n);
+                if (n && typeof n === "string") listed.push(n);
+              });
+            }
+            if (Array.isArray(data.removed)) {
+              data.removed.forEach((n) => {
+                if (n && typeof n === "string") removed.push(n);
               });
             }
           } catch (_) {}
-          if (!merged) merged = new Set(UPDATE_FILES);
+          const gone = new Set(removed);
+          const merged = new Set(listed || UPDATE_FILES);
           // 舊入口升級時清單可能沒有這些；強制補上避免空白覆蓋頁
           [
             "panel-bg.js",
@@ -5689,8 +5694,22 @@
             "chat-emote.js",
             "yt-chat-web.js",
             "update-files.json",
-          ].forEach((n) => merged.add(n));
-          return Array.from(merged);
+          ].forEach((n) => {
+            if (!gone.has(n)) merged.add(n);
+          });
+          gone.forEach((n) => merged.delete(n));
+          return { files: Array.from(merged), removed: Array.from(gone) };
+        }
+
+        async function removeEntryIfPresent(dirHandle, name) {
+          const parts = String(name).split("/").filter(Boolean);
+          const fileName = parts.pop();
+          if (!fileName) return;
+          let dir = dirHandle;
+          for (let i = 0; i < parts.length; i++) {
+            dir = await dir.getDirectoryHandle(parts[i]);
+          }
+          await dir.removeEntry(fileName);
         }
 
         function entryHasAppVersion(text, tag) {
@@ -5739,7 +5758,8 @@
             );
           }
           const commitSha = await resolveTagCommitSha(tag);
-          const files = await resolveUpdateFileList(tag, commitSha);
+          const manifest = await resolveUpdateManifest(tag, commitSha);
+          const files = manifest.files;
           const written = [];
           const failed = [];
           // 先全部抓完再寫，避免中途 404 造成半套升級
@@ -5772,6 +5792,11 @@
             await writable.write(item.data);
             await writable.close();
             written.push(item.name);
+          }
+          for (const name of manifest.removed) {
+            try {
+              await removeEntryIfPresent(dirHandle, name);
+            } catch (_) {}
           }
           const critical = ["panel-bg.js", "font-style.js", "子頁/counter.html", "入口.html"];
           const missing = await verifyDirHasFiles(dirHandle, critical);
@@ -7380,6 +7405,14 @@
 
         // 不再開頁自動「缺檔偵測」：file:// 常誤判，逼使用者每次重選資料夾。
         // 有新版本時按「覆蓋並重開」一次寫齊（含 panel-bg／counter）；記住正確資料夾後下次直接成功。
+        // 已拿掉的頁面：只在先前授權過的資料夾裡刪，不另外跳出選資料夾。
+        loadDirHandle()
+          .then(async (saved) => {
+            if (!saved || !saved.queryPermission) return;
+            if ((await saved.queryPermission({ mode: "readwrite" })) !== "granted") return;
+            await removeEntryIfPresent(saved, "子頁/timetree.html");
+          })
+          .catch(() => {});
         try {
           const installed = localStorage.getItem("my_obs_tools_install_ok") || "";
           const inst = parseVer(installed);

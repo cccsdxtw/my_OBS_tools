@@ -1509,11 +1509,13 @@
       }
 
       .history-menu li button {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
         width: 100%;
         text-align: left;
         font: inherit;
         font-size: 0.92rem;
-        font-weight: 600;
         color: var(--ink);
         background: transparent;
         border: 0;
@@ -1522,9 +1524,26 @@
         cursor: pointer;
       }
 
+      .history-tag {
+        flex: 0 0 auto;
+        min-width: 5.6rem;
+        font-weight: 700;
+      }
+
+      .history-note {
+        min-width: 0;
+        font-weight: 500;
+        color: var(--muted);
+        line-height: 1.35;
+      }
+
       .history-menu li button:hover,
       .history-menu li button.is-selected {
         background: var(--steps-bg);
+      }
+
+      .history-menu li button:hover .history-tag,
+      .history-menu li button.is-selected .history-tag {
         color: var(--accent);
       }
 
@@ -5337,7 +5356,7 @@
         <div class="credits-head">
           <div>
             <h2>歷史版本</h2>
-            <p>清單直接展開，上下滑動後點一下，就覆蓋到那一版，並關掉自動更新。</p>
+            <p>清單直接展開，旁邊是那一版在做什麼。上下滑動後點一下，就覆蓋到那一版，並關掉自動更新。</p>
           </div>
           <button type="button" class="credits-toggle" id="historyVersionsToggle" aria-expanded="true">
             收合
@@ -5415,7 +5434,7 @@
           el.value = v == null ? "" : String(v);
         }
 
-        const APP_VERSION = "v3.8.2";
+        const APP_VERSION = "v3.8.3";
         // Twitch Public Client ID（Device Code；勿放 Client Secret）
         const TWITCH_FOLLOW_CLIENT_ID = "e4xrdv8q0d7ij7k7h5ce7os0u0rd5v";
         const TWITCH_FOLLOW_AUTH_KEY = "my_obs_tools_twitch_follow_auth";
@@ -6811,6 +6830,23 @@
           return tag === APP_VERSION ? tag + "（本機）" : tag;
         }
 
+        function historySummary(tag) {
+          const rel = releaseByTag.get(tag);
+          if (!rel) return "";
+          let name = String(rel.name || "").trim().replace(/^🚀\s*/, "");
+          if (name.toLowerCase().indexOf(String(tag).toLowerCase()) === 0) {
+            name = name.slice(tag.length).replace(/^[\s:：\-–—]+/, "");
+          }
+          if (name) return name;
+          const lines = String(rel.body || "").split(/\r?\n/);
+          for (let i = 0; i < lines.length; i++) {
+            const line = lines[i].trim();
+            const marked = line.match(/^\[[^\]]+\]\s*(.+)$/);
+            if (marked && marked[1]) return marked[1];
+          }
+          return "";
+        }
+
         function renderHistoryChoices() {
           if (!historyVersionList) return;
           const selected = localStorage.getItem(pinnedVersionKey) || "";
@@ -6820,7 +6856,17 @@
             const li = document.createElement("li");
             const btn = document.createElement("button");
             btn.type = "button";
-            btn.textContent = historyLabel(tag);
+            const tagEl = document.createElement("span");
+            tagEl.className = "history-tag";
+            tagEl.textContent = historyLabel(tag);
+            btn.appendChild(tagEl);
+            const note = historySummary(tag);
+            if (note) {
+              const noteEl = document.createElement("span");
+              noteEl.className = "history-note";
+              noteEl.textContent = note;
+              btn.appendChild(noteEl);
+            }
             if (tag === selected) btn.classList.add("is-selected");
             btn.addEventListener("click", () => {
               applyHistorySelection(tag);

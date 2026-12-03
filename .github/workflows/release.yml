@@ -10,6 +10,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: publish-github-release
+  cancel-in-progress: false
+
 jobs:
   publish:
     if: github.repository == 'cccsdxtw/my_OBS_tools'

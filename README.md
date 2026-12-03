@@ -70,9 +70,8 @@ font-style.js      ← 覆蓋頁依網址參數套用字形／自訂字型檔
 - **心流工作法**：`子頁/flowtime.html`（正計時；休息依專注長度）
   - 休息算法：1/5、1/4、或經典階梯；逾時可改標籤提醒找斷點
   - OBS 來源開互動：點一下暫停／繼續，連點兩下結束本段進休息／再心流
-- **TimeTree 日曆**：`子頁/timetree.html`（公開日曆嵌入）
-  - 可貼公開日曆網址或 ID；自動走官方 `/embed`
-  - 可設自動重整秒數與頁面底色
+- **TimeTree 日曆**：入口 C-⑧ 產生官方公開日曆 `/embed` 網址，OBS 瀏覽器來源直接貼即可（不需本機包裝頁）
+  - 可貼公開日曆網址或 ID；TimeTree 不允許在 `file://` 頁面裡嵌入，入口從本機檔案開啟時預覽不顯示
 - **贊助條／計數器預覽**：示範模式與正式 localStorage 隔離
 - **升級**：入口「覆蓋並重開」一次寫齊（含 `panel-bg.js`、`font-style.js`、計數器）；選對資料夾後會記住，開頁不再誤報缺檔
 - **回覆**：建議用 [Restream Chat](https://chat.restream.io/)；備選 `子頁/chat-reply.html`
@@ -101,7 +100,7 @@ font-style.js      ← 覆蓋頁依網址參數套用字形／自訂字型檔
    - 媒體播放 `子頁/media.html`（清單依序／循環／隨機）
    - 番茄鐘 `子頁/pomodoro.html`（專注／休息循環）
    - 心流工作法 `子頁/flowtime.html`（正計時／依時長休息）
-   - TimeTree 日曆 `子頁/timetree.html`（公開日曆嵌入）
+   - TimeTree 日曆（入口 C-⑧ 複製的官方 `/embed` 網址）
 
 也可從 [Releases](https://github.com/cccsdxtw/my_OBS_tools/releases) 下載打包檔，解壓後開 `入口.html`。
 

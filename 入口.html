@@ -5050,8 +5050,8 @@
             </div>
             <p class="hint">
               嵌入 TimeTree<strong>公開日曆</strong>到 OBS。可貼完整網址或只填 ID（例如
-              <code>cccsdxtw</code>）。本工具會自動改走官方
-              <code>/embed</code> 路徑，才能在瀏覽器來源裡顯示。
+              <code>cccsdxtw</code>）。產生的是 TimeTree 官方
+              <code>/embed</code> 網址，直接貼到 OBS 瀏覽器來源即可。
             </p>
             <div class="field">
               <label for="ttCalendar">公開日曆網址或 ID</label>
@@ -5062,28 +5062,9 @@
                 placeholder="cccsdxtw 或 https://timetreeapp.com/public_calendars/…"
               />
             </div>
-            <div class="row">
-              <div>
-                <label for="ttRefresh">自動重整（秒）</label>
-                <input
-                  id="ttRefresh"
-                  type="number"
-                  min="0"
-                  max="86400"
-                  step="30"
-                  value="0"
-                  placeholder="0＝不重整"
-                />
-              </div>
-              <div>
-                <label for="ttBg">頁面底色</label>
-                <input id="ttBg" type="text" value="transparent" placeholder="transparent" />
-              </div>
-            </div>
             <p class="hint">
-              日曆內容由 TimeTree 提供（含「Powered by TimeTree」）。想改外框色／是否顯示日曆名，可到
-              TimeTree 管理後台的「Embed Calendar」調整後，把那邊的公開網址貼回上方即可。自動重整
-              0＝不重整；若要定時刷新建議 300 以上。
+              日曆內容與樣式由 TimeTree 提供（含「Powered by TimeTree」）。想改外框色或顯示日曆名，可到
+              TimeTree 管理後台的「Embed Calendar」調整，再把那邊的公開網址貼回上方。
             </p>
           </section>
 
@@ -5096,16 +5077,13 @@
             </div>
             <textarea id="ttUrl" class="url-box" readonly></textarea>
             <p class="hint">
-              建議寬度 720–960、高度 520–720。下方預覽直接連 TimeTree 官方
-              <code>/embed</code>（不受本機
-              <code>file://</code> 限制）；OBS 請仍用上方複製的本機網址。若複製的網址開起來空白，請再按一次入口「覆蓋並重開」，確認有寫入
-              <code>子頁/timetree.html</code>。
+              建議寬度 720–960、高度 520–720。OBS 瀏覽器來源的網址欄直接貼上方網址（不要勾「本機檔案」）。
+              TimeTree 不允許在 <code>file://</code> 頁面裡嵌入，所以入口從本機檔案開啟時不顯示預覽，請按「在新分頁開啟」確認內容。
             </p>
             <div class="actions">
               <button type="button" id="copyTt">複製日曆網址</button>
-              <a class="btn secondary" id="openTt" href="#" target="_blank" rel="noopener">開本機頁</a>
               <a class="btn secondary" id="openTtEmbed" href="#" target="_blank" rel="noopener"
-                >開官方嵌入</a
+                >在新分頁開啟</a
               >
             </div>
             <div class="preview-wrap" style="min-height: 360px">
@@ -5386,7 +5364,7 @@
           el.value = v == null ? "" : String(v);
         }
 
-        const APP_VERSION = "v3.7.3";
+        const APP_VERSION = "v3.7.4";
         // Twitch Public Client ID（Device Code；勿放 Client Secret）
         const TWITCH_FOLLOW_CLIENT_ID = "e4xrdv8q0d7ij7k7h5ce7os0u0rd5v";
         const TWITCH_FOLLOW_AUTH_KEY = "my_obs_tools_twitch_follow_auth";
@@ -5425,7 +5403,6 @@
           "子頁/media.html",
           "子頁/pomodoro.html",
           "子頁/flowtime.html",
-          "子頁/timetree.html",
           "子頁/yt-bridge.html",
           "啟動本機伺服器.bat",
           "local-server.js",
@@ -5696,7 +5673,6 @@
             "子頁/media.html",
             "子頁/pomodoro.html",
             "子頁/flowtime.html",
-            "子頁/timetree.html",
             "子頁/danmaku.html",
             "子頁/chat-pop.html",
             "子頁/chat-walk.html",
@@ -7644,8 +7620,6 @@
           flowPanelFit: $("flowPanelFit"),
           flowPanelInset: $("flowPanelInset"),
           ttCalendar: $("ttCalendar"),
-          ttRefresh: $("ttRefresh"),
-          ttBg: $("ttBg"),
           dmUseChatExtra: $("dmUseChatExtra"),
           dmSource: $("dmSource"),
           dmDir: $("dmDir"),
@@ -9286,22 +9260,6 @@
           );
         }
 
-        function buildTimetreeUrl() {
-          const url = pageUrl("timetree.html");
-          const p = url.searchParams;
-          const slug = extractTimetreeSlug(
-            fields.ttCalendar && fields.ttCalendar.value
-          );
-          if (slug) p.set("c", slug);
-          const refresh = Number(fields.ttRefresh && fields.ttRefresh.value);
-          if (Number.isFinite(refresh) && refresh >= 30) {
-            p.set("refresh", String(Math.round(refresh)));
-          }
-          const bg = String((fields.ttBg && fields.ttBg.value) || "").trim();
-          if (bg && bg !== "transparent") p.set("bg", bg);
-          return url.href;
-        }
-
         function buildFlowtimeUrl(opts) {
           const options = opts || {};
           const url = pageUrl("flowtime.html");
@@ -10870,20 +10828,20 @@ function syncYtAfterTwUi() {
             flowFrame.src = flowDemoHref;
           }
 
-          const ttHref = buildTimetreeUrl();
-          const ttEmbedHref = buildTimetreeEmbedUrl();
+          const ttHref = buildTimetreeEmbedUrl();
           if ($("ttUrl")) $("ttUrl").value = ttHref;
-          if ($("openTt")) $("openTt").href = ttHref;
           if ($("openTtEmbed")) {
-            $("openTtEmbed").href = ttEmbedHref || "#";
-            $("openTtEmbed").toggleAttribute("hidden", !ttEmbedHref);
+            $("openTtEmbed").href = ttHref || "#";
+            $("openTtEmbed").toggleAttribute("hidden", !ttHref);
           }
-          // 入口預覽改打官方 /embed：file:// 巢狀 iframe 常會整格空白／破圖
           const ttFrame = $("previewTt");
-          const ttPreviewSrc = ttEmbedHref || "";
-          if (ttFrame && ttFrame.dataset.href !== ttPreviewSrc) {
-            ttFrame.dataset.href = ttPreviewSrc;
-            ttFrame.src = ttPreviewSrc;
+          const ttPreviewSrc = window.location.protocol === "file:" ? "" : ttHref;
+          if (ttFrame) {
+            ttFrame.hidden = !ttPreviewSrc;
+            if (ttFrame.dataset.href !== ttPreviewSrc) {
+              ttFrame.dataset.href = ttPreviewSrc;
+              ttFrame.src = ttPreviewSrc || "about:blank";
+            }
           }
 
           const dmHref = buildDanmakuUrl();
@@ -10941,7 +10899,6 @@ function syncYtAfterTwUi() {
             pomoHref,
             flowHref,
             ttHref,
-            ttEmbedHref,
             dmHref,
             popHref,
             walkHref,
